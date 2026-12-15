@@ -1,0 +1,16 @@
+// ==UserScript==
+// @name         Comunio: bring back old features
+// @namespace    https://github.com/unividuell/comunio-user-script
+// @version      1.0.0
+// @description  Brings back features of the old Comunio website: transfer times in the news, all matches on the player page.
+// @license      MIT
+// @homepageURL  https://github.com/unividuell/comunio-user-script
+// @supportURL   https://github.com/unividuell/comunio-user-script/issues
+// @updateURL    https://raw.githubusercontent.com/unividuell/comunio-user-script/main/dist/comunio.user.js
+// @downloadURL  https://raw.githubusercontent.com/unividuell/comunio-user-script/main/dist/comunio.user.js
+// @match        https://www.comunio.de/*
+// @match        https://comunio.de/*
+// @run-at       document-start
+// @grant        none
+// @inject-into  page
+// ==/UserScript==

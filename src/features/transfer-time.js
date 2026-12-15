@@ -1,19 +1,10 @@
-// ==UserScript==
-// @name         Comunio: transfer times
-// @namespace    https://github.com/unividuell/comunio-user-script
-// @version      1.1.0
-// @description  Shows the time of immediate sales to the computer in the Comunio news again.
-// @license      MIT
-// @homepageURL  https://github.com/unividuell/comunio-user-script
-// @supportURL   https://github.com/unividuell/comunio-user-script/issues
-// @updateURL    https://raw.githubusercontent.com/unividuell/comunio-user-script/main/comunio-transfer-time.user.js
-// @downloadURL  https://raw.githubusercontent.com/unividuell/comunio-user-script/main/comunio-transfer-time.user.js
-// @match        https://www.comunio.de/*
-// @match        https://comunio.de/*
-// @run-at       document-start
-// @grant        none
-// @inject-into  page
-// ==/UserScript==
+// Feature: transfer times
+// Shows the time of immediate sales to the computer in the news again, as a
+// prefix to the transfer line. The time comes from the immediateTransferTime
+// field of the news API response, which the page loads anyway.
+//
+// Needs to run at document-start in the page context to read along the
+// page's own API requests.
 
 (function () {
   'use strict';

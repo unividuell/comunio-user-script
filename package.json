@@ -1,0 +1,9 @@
+{
+  "name": "comunio-user-script",
+  "private": true,
+  "description": "User scripts that bring back features of the old Comunio website",
+  "license": "MIT",
+  "scripts": {
+    "build": "node build.js"
+  }
+}
