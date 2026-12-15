@@ -16,14 +16,23 @@ The time comes from the `immediateTransferTime` field, which the Comunio API sti
 
 Purchases from the computer get no time: they are processed together at the nightly transfer time, which the news already shows in its header.
 
+### All matches on the player page
+
+[`comunio-all-matches.user.js`](comunio-all-matches.user.js)
+
+Shows all matches of a player, including the season selector, directly in the match overview of the player page. The "show all matches" dialog is no longer needed.
+
+The site renders the full match list only inside that dialog. The script opens it invisibly, copies its content onto the page and closes it again. Clicks on the copy are replayed on the real dialog, so match reports, match statistics and the season switch keep working.
+
 ## Installation
 
 1. Install a user script manager:
    - Chrome, Edge, Brave: [Tampermonkey](https://www.tampermonkey.net/). In recent Chrome versions, enable "Allow User Scripts" for the extension.
    - Firefox: [Violentmonkey](https://violentmonkey.github.io/)
-2. Open the script's raw link; the manager offers to install it:
-   [Install comunio-transfer-time.user.js](https://raw.githubusercontent.com/unividuell/comunio-user-script/main/comunio-transfer-time.user.js)
-3. Reload the news page on comunio.de.
+2. Open a script's raw link; the manager offers to install it:
+   - [Install comunio-transfer-time.user.js](https://raw.githubusercontent.com/unividuell/comunio-user-script/main/comunio-transfer-time.user.js)
+   - [Install comunio-all-matches.user.js](https://raw.githubusercontent.com/unividuell/comunio-user-script/main/comunio-all-matches.user.js)
+3. Reload comunio.de.
 
 The manager fetches updates from this repository automatically.
 
