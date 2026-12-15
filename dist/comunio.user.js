@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Comunio: bring back old features
 // @namespace    https://github.com/unividuell/comunio-user-script
-// @version      1.1.0
+// @version      1.2.0
 // @description  Brings back features of the old Comunio website: transfer times in the news, all matches and a price-performance chart on the player page.
 // @license      MIT
 // @homepageURL  https://github.com/unividuell/comunio-user-script
@@ -427,7 +427,8 @@ function dispatchApiResponse(url, data) {
 
 // Feature: price-performance chart on the player page
 // Shows the chart "market value vs. points per game" from com-analytics.de for
-// the player's position on the player page and highlights the current player.
+// the player's position at the top of the player page's left column (above
+// the status card) and highlights the current player.
 //
 // Data: the player_values and regression_lines variables embedded in
 // https://www.com-analytics.de/player_value, loaded once per page session via
@@ -441,7 +442,7 @@ function dispatchApiResponse(url, data) {
   const PLAYER_API = /api\.comunio\.de\/.*\/players\/\d+(?:[?#]|$)/;
   const PLAYER_PAGE = /^\/bundesliga\/[^/]+\/[^/]+-(\d+)\/?$/;
   const INFO_BOX = '[class*="player-info_infoContainer"]';
-  const MATCHES_BUTTON = '[class*="player-info_showAllMatchdaysStatsButton"]';
+  const LEFT_COLUMN = '[class*="player-info_contentLeft"]';
   const BOX = 'cu-pv-box';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const LOG = '[comunio-user-script]';
@@ -672,9 +673,9 @@ function dispatchApiResponse(url, data) {
   function render() {
     const page = location.pathname.match(PLAYER_PAGE);
     const existing = document.querySelector('.' + BOX);
-    const button = page && document.querySelector(MATCHES_BUTTON);
-    const anchor = button && button.closest(INFO_BOX);
-    if (!anchor) {
+    const column = page && document.querySelector(LEFT_COLUMN);
+    const cards = column ? [...column.children].filter((el) => el.matches(INFO_BOX) && !el.classList.contains(BOX)) : [];
+    if (!cards.length) {
       if (existing && !page) existing.remove();
       return;
     }
@@ -684,17 +685,19 @@ function dispatchApiResponse(url, data) {
     const t = texts();
     const state = failed ? 'error' : !data ? 'loading' : player ? 'chart' : 'none';
     const signature = [page[1], state, lang()].join('|');
-    if (existing && existing.dataset.signature === signature && existing.previousElementSibling === anchor) return;
+    if (existing && existing.dataset.signature === signature && column.firstElementChild === existing) return;
     if (state === 'none') {
       // Position unknown: nothing to show
       if (existing) existing.remove();
       return;
     }
 
-    // Reuse the page's classes, so the box looks like its neighbours
-    const heading = anchor.querySelector('h3');
+    // Borrow the classes all cards of the left column share (the status card
+    // has extra ones), so the box looks like its neighbours
+    const heading = cards[0].querySelector('h3');
+    const shared = [...cards[0].classList].filter((cls) => cards.every((card) => card.classList.contains(cls)));
     const box = document.createElement('div');
-    box.className = `${anchor.className} ${BOX}`;
+    box.className = [...shared, BOX].join(' ');
     box.dataset.signature = signature;
     // The site sets its font per element, not on the page: take the heading's
     if (heading) box.style.fontFamily = getComputedStyle(heading).fontFamily;
@@ -715,8 +718,8 @@ function dispatchApiResponse(url, data) {
     const body = document.createElement('div');
     body.className = 'cu-pv-body';
     box.append(headline, body);
-    if (existing) existing.replaceWith(box);
-    else anchor.after(box);
+    if (existing) existing.remove();
+    column.prepend(box);
 
     if (state !== 'chart') {
       body.className += ' cu-pv-note';

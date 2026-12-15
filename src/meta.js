@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Comunio: bring back old features
 // @namespace    https://github.com/unividuell/comunio-user-script
-// @version      1.1.0
+// @version      1.2.0
 // @description  Brings back features of the old Comunio website: transfer times in the news, all matches and a price-performance chart on the player page.
 // @license      MIT
 // @homepageURL  https://github.com/unividuell/comunio-user-script

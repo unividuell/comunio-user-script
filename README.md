@@ -22,7 +22,7 @@ The site renders the full match list only inside that dialog. The script opens i
 
 ### Price-performance chart on the player page
 
-Adds the chart "market value vs. points per game" from [com-analytics.de](https://www.com-analytics.de/player_value) for the player's position to the player page, below the match overview. The current player is highlighted; hovering a point shows name, market value and points per game. Players above the trend line offer good value for money.
+Adds the chart "market value vs. points per game" from [com-analytics.de](https://www.com-analytics.de/player_value) for the player's position at the top of the player page's left column, above the status card. The current player is highlighted; hovering a point shows name, market value and points per game. Players above the trend line offer good value for money.
 
 The data comes from com-analytics.de, loaded once per visit without cookies. com-analytics.de leaves out injured players and players who played less than 50 % of the possible matches; for them the chart shows a note instead of a highlight.
 
