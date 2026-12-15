@@ -20,6 +20,12 @@ Shows all matches of a player, including the season selector, directly in the ma
 
 The site renders the full match list only inside that dialog. The script opens it invisibly, copies its content onto the page and closes it again. Clicks on the copy are replayed on the real dialog, so match reports, match statistics and the season switch keep working.
 
+### Price-performance chart on the player page
+
+Adds the chart "market value vs. points per game" from [com-analytics.de](https://www.com-analytics.de/player_value) for the player's position to the player page, below the match overview. The current player is highlighted; hovering a point shows name, market value and points per game. Players above the trend line offer good value for money.
+
+The data comes from com-analytics.de, loaded once per visit without cookies. com-analytics.de leaves out injured players and players who played less than 50 % of the possible matches; for them the chart shows a note instead of a highlight.
+
 ## Installation
 
 1. Install a user script manager:
@@ -29,7 +35,7 @@ The site renders the full match list only inside that dialog. The script opens i
    [Install comunio.user.js](https://raw.githubusercontent.com/unividuell/comunio-user-script/main/dist/comunio.user.js)
 3. Reload comunio.de.
 
-The manager fetches updates from this repository automatically.
+The manager fetches updates from this repository automatically. On installation it asks to allow requests to `www.com-analytics.de`, which the price-performance chart needs.
 
 ## Development
 
@@ -38,9 +44,13 @@ Each feature lives in its own file; `build.js` bundles them into the one install
 ```
 src/
   meta.js                 user script metadata block (name, version, matches, ...)
+  lib/
+    page.js               page window, DOM-ready and page-change helpers
+    api.js                reads along the page's own API responses
   features/
     transfer-time.js      transfer times in the news
     all-matches.js        all matches on the player page
+    player-value-chart.js price-performance chart on the player page
 build.js                  bundles src/ into dist/comunio.user.js
 dist/comunio.user.js      generated, installable script (committed, served via raw URL)
 ```
@@ -51,7 +61,7 @@ After changing anything in `src/`:
 2. Run `npm run build` (or `node build.js`). No dependencies needed.
 3. Commit `src/` and `dist/` together.
 
-To add a feature, create a self-contained IIFE in `src/features/` and add its file name to `FEATURES` in `build.js`. The bundle runs at `document-start`, so a feature that touches the DOM has to wait for `DOMContentLoaded` itself.
+To add a feature, create a self-contained IIFE in `src/features/` and add its file name to `FEATURES` in `build.js`. The bundle wraps libraries and features in one scope, so features can use the helpers from `src/lib/` directly. It runs at `document-start`: wait for the DOM with `onDomReady` or `onPageChange` before touching it, and register `onApiResponse` listeners synchronously at start-up.
 
 ## License
 

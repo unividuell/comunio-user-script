@@ -2,19 +2,26 @@
 // Shows the time of immediate sales to the computer in the news again, as a
 // prefix to the transfer line. The time comes from the immediateTransferTime
 // field of the news API response, which the page loads anyway.
-//
-// Needs to run at document-start in the page context to read along the
-// page's own API requests.
 
 (function () {
   'use strict';
 
-  // Key "playerId|sellerId|price" -> "HH:MM"
-  const times = new Map();
   const NEWS_URL = /api\.comunio\.de\/communities\/\d+\/users\/\d+\/news/;
+  const BID_INFO = 'p[class*="main_bidInfo"]';
   const MARK = 'cuTransferTime';
 
-  // ---------- 1. Read along the API's news responses ----------
+  // Key "playerId|sellerId|price" -> "HH:MM"
+  const times = new Map();
+
+  const key = (playerId, sellerId, price) => `${playerId}|${sellerId}|${price}`;
+
+  // Last number in the path:
+  // "/bundesliga/<club>-<clubId>/<player>-<playerId>" -> playerId
+  // "/game/info/user/<userId>" -> userId
+  function parseId(href) {
+    const m = href && href.split(/[?#]/)[0].match(/(\d+)\/?$/);
+    return m ? m[1] : null;
+  }
 
   function collect(json) {
     const groups = json && json.newsList && json.newsList.groups;
@@ -32,94 +39,39 @@
         }
       }
     }
-    schedule();
-  }
-
-  function key(playerId, fromId, price) {
-    return `${playerId}|${fromId}|${price}`;
-  }
-
-  const origFetch = window.fetch;
-  window.fetch = function (input, init) {
-    const p = origFetch.apply(this, arguments);
-    try {
-      const url = typeof input === 'string' ? input : input && input.url;
-      if (url && NEWS_URL.test(url)) {
-        p.then((res) => res.clone().json()).then(collect).catch(() => {});
-      }
-    } catch (e) { /* never break the page */ }
-    return p;
-  };
-
-  const origOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function (method, url) {
-    if (typeof url === 'string' && NEWS_URL.test(url)) {
-      this.addEventListener('load', function () {
-        try {
-          const data = this.responseType === 'json' ? this.response
-            : JSON.parse(this.responseText);
-          collect(data);
-        } catch (e) { /* ignore */ }
-      });
-    }
-    return origOpen.apply(this, arguments);
-  };
-
-  // ---------- 2. Add the time to the transfer rows ----------
-
-  // Last number in the path:
-  // "/bundesliga/<club>-<clubId>/<player>-<playerId>" -> playerId
-  // "/game/info/user/<userId>" -> userId
-  function parseId(href) {
-    const m = href && href.split(/[?#]/)[0].match(/(\d+)\/?$/);
-    return m ? m[1] : null;
+    refresh();
   }
 
   function annotate() {
     if (!times.size) return;
-    const rows = document.querySelectorAll('p[class*="main_bidInfo"]');
-    for (const p of rows) {
+    for (const p of document.querySelectorAll(BID_INFO)) {
       if (p.dataset[MARK]) continue;
-      const links = p.querySelectorAll('a[href]');
-      const playerLink = [...links].find((a) => a.getAttribute('href').startsWith('/bundesliga/'));
-      const fromLink = [...links].find((a) => a.getAttribute('href').startsWith('/game/info/user/'));
-      if (!playerLink || !fromLink) continue;
+      const links = [...p.querySelectorAll('a[href]')];
+      const playerLink = links.find((a) => a.getAttribute('href').startsWith('/bundesliga/'));
+      const sellerLink = links.find((a) => a.getAttribute('href').startsWith('/game/info/user/'));
+      if (!playerLink || !sellerLink) continue;
 
       // Only sales to the computer have a time; all other rows find no match
-      const playerId = parseId(playerLink.getAttribute('href'));
-      const fromId = parseId(fromLink.getAttribute('href'));
       const priceSpan = playerLink.nextElementSibling;
       const price = priceSpan ? priceSpan.textContent.replace(/\D/g, '') : '';
-      const time = times.get(key(playerId, fromId, price));
+      const time = times.get(key(
+        parseId(playerLink.getAttribute('href')),
+        parseId(sellerLink.getAttribute('href')),
+        price,
+      ));
       if (!time) continue;
 
       p.dataset[MARK] = '1';
       const span = document.createElement('span');
       span.className = 'cu-transfer-time';
       // Format: "HH:MM — <player> moves for …"
-      span.textContent = `${time} \u2014 `;
+      span.textContent = `${time} — `;
       span.style.whiteSpace = 'nowrap';
       span.style.fontVariantNumeric = 'tabular-nums';
       p.insertBefore(span, p.firstChild);
     }
   }
 
-  let pending = false;
-  function schedule() {
-    if (pending) return;
-    pending = true;
-    // setTimeout instead of requestAnimationFrame: also runs in background tabs
-    setTimeout(() => {
-      pending = false;
-      annotate();
-    }, 50);
-  }
-
-  function startObserver() {
-    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
-    schedule();
-  }
-
-  if (document.body) startObserver();
-  else document.addEventListener('DOMContentLoaded', startObserver);
+  onApiResponse(NEWS_URL, collect);
+  const refresh = onPageChange(annotate, 50);
 })();

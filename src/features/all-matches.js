@@ -214,27 +214,9 @@
     }
   }
 
-  let pending = false;
-  function schedule() {
-    if (pending) return;
-    pending = true;
-    setTimeout(() => {
-      pending = false;
-      render();
-    }, 200);
-  }
-
-  // The bundle runs at document-start: wait for the DOM before touching it
-  function start() {
+  onDomReady(() => {
     document.head.appendChild(style);
     document.addEventListener('click', onClick, true);
-    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
-    schedule();
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
-  } else {
-    start();
-  }
+  });
+  onPageChange(render);
 })();
