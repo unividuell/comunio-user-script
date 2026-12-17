@@ -4,6 +4,10 @@ A user script that brings back features of the old [Comunio](https://www.comunio
 
 ## Features
 
+### Straight to the news
+
+Opening `https://www.comunio.de/` while logged in leads directly to the news instead of the landing page. Logged-out visitors still see the landing page, and an expired login leads back to it.
+
 ### Transfer times
 
 Shows the time of immediate sales to the computer in the news again, as a prefix to the transfer line:
@@ -48,6 +52,7 @@ src/
     page.js               page window, DOM-ready and page-change helpers
     api.js                reads along the page's own API responses
   features/
+    home-redirect.js      start page to news when logged in
     transfer-time.js      transfer times in the news
     all-matches.js        all matches on the player page
     player-value-chart.js price-performance chart on the player page

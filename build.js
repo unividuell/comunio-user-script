@@ -19,6 +19,7 @@ const LIBS = [
 
 // Each feature is a self-contained IIFE; the order is the execution order.
 const FEATURES = [
+  'home-redirect.js',
   'transfer-time.js',
   'all-matches.js',
   'player-value-chart.js',
