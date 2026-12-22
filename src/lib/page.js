@@ -28,6 +28,28 @@ function debounce(fn, delay) {
   };
 }
 
+// Resolves once nothing was added to or removed from the page for `quiet` ms,
+// at the latest after `timeout` ms
+function pageSettled(quiet = 500, timeout = 3000) {
+  return new Promise((resolve) => {
+    let timer = null;
+    const done = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    };
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(done, quiet);
+    };
+    const observer = new MutationObserver(restart);
+    const limit = setTimeout(done, timeout);
+    observer.observe(document.body, { childList: true, subtree: true });
+    restart();
+  });
+}
+
 // Calls fn whenever the page content changes (debounced), and once right away.
 // Changed links count too: the site reuses list rows for other players.
 function onPageChange(fn, delay = 200) {

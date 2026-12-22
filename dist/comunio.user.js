@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Comunio: bring back old features
 // @namespace    https://github.com/unividuell/comunio-user-script
-// @version      1.4.0
+// @version      1.5.0
 // @description  Brings back features of the old Comunio website: straight to the news, transfer times in the news, all matches and a price-performance chart on the player page, price-performance on the transfer market.
 // @license      MIT
 // @homepageURL  https://github.com/unividuell/comunio-user-script
@@ -54,6 +54,28 @@ function debounce(fn, delay) {
       fn();
     }, delay);
   };
+}
+
+// Resolves once nothing was added to or removed from the page for `quiet` ms,
+// at the latest after `timeout` ms
+function pageSettled(quiet = 500, timeout = 3000) {
+  return new Promise((resolve) => {
+    let timer = null;
+    const done = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      clearTimeout(limit);
+      resolve();
+    };
+    const restart = () => {
+      clearTimeout(timer);
+      timer = setTimeout(done, quiet);
+    };
+    const observer = new MutationObserver(restart);
+    const limit = setTimeout(done, timeout);
+    observer.observe(document.body, { childList: true, subtree: true });
+    restart();
+  });
 }
 
 // Calls fn whenever the page content changes (debounced), and once right away.
@@ -506,18 +528,30 @@ const playerValues = (function () {
     return copy;
   }
 
-  async function render() {
-    if (state.busy) return;
+  // The match overview on the page that still lacks a copy of the full list
+  function findTarget() {
     const button = document.querySelector(SHOW_BUTTON);
     const box = button && button.closest(INFO_BOX);
-    if (!box) return;
+    if (!box) return null;
     const existing = box.querySelector('.' + MIRROR);
-    if (existing && existing.dataset.path === location.pathname) return;
+    if (existing && existing.dataset.path === location.pathname) return null;
     const inline = [...box.querySelectorAll(STATS_CONTAINER)].find((el) => !el.classList.contains(MIRROR));
-    if (!inline) return;
+    return inline ? { button, existing, inline } : null;
+  }
+
+  async function render() {
+    if (state.busy || !findTarget()) return;
 
     state.busy = true;
+    const path = location.pathname;
     try {
+      // While the site is still building the page it drops a dialog opened too
+      // early, and its button does not work any more after that
+      await pageSettled();
+      const target = findTarget();
+      if (!target || location.pathname !== path) return;
+      const { button, existing, inline } = target;
+
       // A freshly shown player page always starts with the current season
       state.seasonIndex = 0;
       if (!(await openDialog(state.seasonIndex))) return;
@@ -531,6 +565,8 @@ const playerValues = (function () {
       button.style.display = 'none';
     } finally {
       state.busy = false;
+      // Changes during the build were ignored: catch up with a new page
+      if (location.pathname !== path) refresh();
     }
   }
 
@@ -606,15 +642,16 @@ const playerValues = (function () {
     document.head.appendChild(style);
     document.addEventListener('click', onClick, true);
   });
-  onPageChange(render);
+  const refresh = onPageChange(render);
 })();
 
 // ---------- src/features/player-value-chart.js ----------
 
 // Feature: price-performance chart on the player page
 // Shows the chart "market value vs. points per game" from com-analytics.de for
-// the player's position at the top of the player page's left column (above
-// the status card) and highlights the current player.
+// the player's position on the player page and highlights the current player.
+// It sits above the status card: at the top of the left column, or of the
+// performance tab when a narrow window shows tabs instead of columns.
 //
 // Data: see src/lib/player-values.js. The player's position and name come from
 // the page's own player API response.
@@ -626,6 +663,9 @@ const playerValues = (function () {
   const PLAYER_PAGE = /^\/bundesliga\/[^/]+\/[^/]+-(\d+)\/?$/;
   const INFO_BOX = '[class*="player-info_infoContainer"]';
   const LEFT_COLUMN = '[class*="player-info_contentLeft"]';
+  // Narrow windows: the tab with the match overview also holds the status card
+  const TAB_BLOCK = '[class*="player-info_ItemBlock"]';
+  const MATCHES_BUTTON = '[class*="player-info_showAllMatchdaysStatsButton"]';
   const BOX = 'cu-pv-box';
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -656,7 +696,7 @@ const playerValues = (function () {
 
   const style = document.createElement('style');
   style.textContent = `
-    .${BOX} .cu-pv-headline { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .${BOX} .cu-pv-headline { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 8px; margin-bottom: 6px; }
     .${BOX} .cu-pv-link { color: var(--color-primary-lime, #A5F17C); font-size: 12px; text-decoration: none; white-space: nowrap; }
     .${BOX} .cu-pv-body { position: relative; }
     .${BOX} .cu-pv-svg { display: block; overflow: visible; }
@@ -795,10 +835,15 @@ const playerValues = (function () {
 
   // ---------- Box on the player page ----------
 
+  function findColumn() {
+    const button = document.querySelector(MATCHES_BUTTON);
+    return document.querySelector(LEFT_COLUMN) || (button && button.closest(TAB_BLOCK));
+  }
+
   function render() {
     const page = sitePath(location.pathname).match(PLAYER_PAGE);
     const existing = document.querySelector('.' + BOX);
-    const column = page && document.querySelector(LEFT_COLUMN);
+    const column = page && findColumn();
     const cards = column ? [...column.children].filter((el) => el.matches(INFO_BOX) && !el.classList.contains(BOX)) : [];
     if (!cards.length) {
       if (existing && !page) existing.remove();
@@ -817,10 +862,10 @@ const playerValues = (function () {
       return;
     }
 
-    // Borrow the classes all cards of the left column share (the status card
-    // has extra ones), so the box looks like its neighbours
+    // Borrow the classes the status card has in common with other cards (it has
+    // extra ones of its own), so the box looks like its neighbours
     const heading = cards[0].querySelector('h3');
-    const shared = [...cards[0].classList].filter((cls) => cards.every((card) => card.classList.contains(cls)));
+    const shared = [...cards[0].classList].filter((cls) => cards.slice(1).some((card) => card.classList.contains(cls)));
     const box = document.createElement('div');
     box.className = [...shared, BOX].join(' ');
     box.dataset.signature = signature;

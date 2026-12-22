@@ -118,18 +118,30 @@
     return copy;
   }
 
-  async function render() {
-    if (state.busy) return;
+  // The match overview on the page that still lacks a copy of the full list
+  function findTarget() {
     const button = document.querySelector(SHOW_BUTTON);
     const box = button && button.closest(INFO_BOX);
-    if (!box) return;
+    if (!box) return null;
     const existing = box.querySelector('.' + MIRROR);
-    if (existing && existing.dataset.path === location.pathname) return;
+    if (existing && existing.dataset.path === location.pathname) return null;
     const inline = [...box.querySelectorAll(STATS_CONTAINER)].find((el) => !el.classList.contains(MIRROR));
-    if (!inline) return;
+    return inline ? { button, existing, inline } : null;
+  }
+
+  async function render() {
+    if (state.busy || !findTarget()) return;
 
     state.busy = true;
+    const path = location.pathname;
     try {
+      // While the site is still building the page it drops a dialog opened too
+      // early, and its button does not work any more after that
+      await pageSettled();
+      const target = findTarget();
+      if (!target || location.pathname !== path) return;
+      const { button, existing, inline } = target;
+
       // A freshly shown player page always starts with the current season
       state.seasonIndex = 0;
       if (!(await openDialog(state.seasonIndex))) return;
@@ -143,6 +155,8 @@
       button.style.display = 'none';
     } finally {
       state.busy = false;
+      // Changes during the build were ignored: catch up with a new page
+      if (location.pathname !== path) refresh();
     }
   }
 
@@ -218,5 +232,5 @@
     document.head.appendChild(style);
     document.addEventListener('click', onClick, true);
   });
-  onPageChange(render);
+  const refresh = onPageChange(render);
 })();

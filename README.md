@@ -26,7 +26,7 @@ The site renders the full match list only inside that dialog. The script opens i
 
 ### Price-performance chart on the player page
 
-Adds the chart "market value vs. points per game" from [com-analytics.de](https://www.com-analytics.de/player_value) for the player's position at the top of the player page's left column, above the status card. The current player is highlighted; hovering a point shows name, market value and points per game. Players above the trend line offer good value for money.
+Adds the chart "market value vs. points per game" from [com-analytics.de](https://www.com-analytics.de/player_value) for the player's position to the player page, above the status card: at the top of the left column, or of the "Performance" tab in narrow windows. The current player is highlighted; hovering a point shows name, market value and points per game. Players above the trend line offer good value for money.
 
 com-analytics.de leaves out injured players and players who played less than 50 % of the possible matches; for them the chart shows a note instead of a highlight.
 
@@ -64,7 +64,7 @@ Each feature lives in its own file; `build.js` bundles them into the one install
 src/
   meta.js                 user script metadata block (name, version, matches, ...)
   lib/
-    page.js               page window, DOM-ready and page-change helpers
+    page.js               helpers: page window, language prefix, page changes
     api.js                reads along the page's own API responses
     player-values.js      com-analytics.de data with a one-hour cache
   features/

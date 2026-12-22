@@ -1,7 +1,8 @@
 // Feature: price-performance chart on the player page
 // Shows the chart "market value vs. points per game" from com-analytics.de for
-// the player's position at the top of the player page's left column (above
-// the status card) and highlights the current player.
+// the player's position on the player page and highlights the current player.
+// It sits above the status card: at the top of the left column, or of the
+// performance tab when a narrow window shows tabs instead of columns.
 //
 // Data: see src/lib/player-values.js. The player's position and name come from
 // the page's own player API response.
@@ -13,6 +14,9 @@
   const PLAYER_PAGE = /^\/bundesliga\/[^/]+\/[^/]+-(\d+)\/?$/;
   const INFO_BOX = '[class*="player-info_infoContainer"]';
   const LEFT_COLUMN = '[class*="player-info_contentLeft"]';
+  // Narrow windows: the tab with the match overview also holds the status card
+  const TAB_BLOCK = '[class*="player-info_ItemBlock"]';
+  const MATCHES_BUTTON = '[class*="player-info_showAllMatchdaysStatsButton"]';
   const BOX = 'cu-pv-box';
   const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -43,7 +47,7 @@
 
   const style = document.createElement('style');
   style.textContent = `
-    .${BOX} .cu-pv-headline { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .${BOX} .cu-pv-headline { display: flex; justify-content: space-between; align-items: baseline; gap: 2px 8px; margin-bottom: 6px; }
     .${BOX} .cu-pv-link { color: var(--color-primary-lime, #A5F17C); font-size: 12px; text-decoration: none; white-space: nowrap; }
     .${BOX} .cu-pv-body { position: relative; }
     .${BOX} .cu-pv-svg { display: block; overflow: visible; }
@@ -182,10 +186,15 @@
 
   // ---------- Box on the player page ----------
 
+  function findColumn() {
+    const button = document.querySelector(MATCHES_BUTTON);
+    return document.querySelector(LEFT_COLUMN) || (button && button.closest(TAB_BLOCK));
+  }
+
   function render() {
     const page = sitePath(location.pathname).match(PLAYER_PAGE);
     const existing = document.querySelector('.' + BOX);
-    const column = page && document.querySelector(LEFT_COLUMN);
+    const column = page && findColumn();
     const cards = column ? [...column.children].filter((el) => el.matches(INFO_BOX) && !el.classList.contains(BOX)) : [];
     if (!cards.length) {
       if (existing && !page) existing.remove();
@@ -204,10 +213,10 @@
       return;
     }
 
-    // Borrow the classes all cards of the left column share (the status card
-    // has extra ones), so the box looks like its neighbours
+    // Borrow the classes the status card has in common with other cards (it has
+    // extra ones of its own), so the box looks like its neighbours
     const heading = cards[0].querySelector('h3');
-    const shared = [...cards[0].classList].filter((cls) => cards.every((card) => card.classList.contains(cls)));
+    const shared = [...cards[0].classList].filter((cls) => cards.slice(1).some((card) => card.classList.contains(cls)));
     const box = document.createElement('div');
     box.className = [...shared, BOX].join(' ');
     box.dataset.signature = signature;
