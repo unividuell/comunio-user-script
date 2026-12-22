@@ -47,8 +47,8 @@
     for (const p of document.querySelectorAll(BID_INFO)) {
       if (p.dataset[MARK]) continue;
       const links = [...p.querySelectorAll('a[href]')];
-      const playerLink = links.find((a) => a.getAttribute('href').startsWith('/bundesliga/'));
-      const sellerLink = links.find((a) => a.getAttribute('href').startsWith('/game/info/user/'));
+      const playerLink = links.find((a) => sitePath(a.getAttribute('href')).startsWith('/bundesliga/'));
+      const sellerLink = links.find((a) => sitePath(a.getAttribute('href')).startsWith('/game/info/user/'));
       if (!playerLink || !sellerLink) continue;
 
       // Only sales to the computer have a time; all other rows find no match

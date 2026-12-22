@@ -15,6 +15,7 @@ const OUT = path.join(__dirname, 'dist', 'comunio.user.js');
 const LIBS = [
   'page.js',
   'api.js',
+  'player-values.js',
 ];
 
 // Each feature is a self-contained IIFE; the order is the execution order.
@@ -23,6 +24,7 @@ const FEATURES = [
   'transfer-time.js',
   'all-matches.js',
   'player-value-chart.js',
+  'market-value-rating.js',
 ];
 
 const read = (file) => fs.readFileSync(path.join(SRC, file), 'utf8').trim();

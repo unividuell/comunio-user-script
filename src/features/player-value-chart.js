@@ -3,22 +3,18 @@
 // the player's position at the top of the player page's left column (above
 // the status card) and highlights the current player.
 //
-// Data: the player_values and regression_lines variables embedded in
-// https://www.com-analytics.de/player_value, loaded once per page session via
-// GM_xmlhttpRequest without cookies. Players are matched by position and name,
-// which com-analytics.de takes over from Comunio unchanged.
+// Data: see src/lib/player-values.js. The player's position and name come from
+// the page's own player API response.
 
 (function () {
   'use strict';
 
-  const SOURCE_URL = 'https://www.com-analytics.de/player_value';
   const PLAYER_API = /api\.comunio\.de\/.*\/players\/\d+(?:[?#]|$)/;
   const PLAYER_PAGE = /^\/bundesliga\/[^/]+\/[^/]+-(\d+)\/?$/;
   const INFO_BOX = '[class*="player-info_infoContainer"]';
   const LEFT_COLUMN = '[class*="player-info_contentLeft"]';
   const BOX = 'cu-pv-box';
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const LOG = '[comunio-user-script]';
 
   // UI texts follow the page language
   const TEXTS = {
@@ -42,7 +38,7 @@
     },
   };
 
-  const lang = () => (document.documentElement.lang || 'de').slice(0, 2);
+  const lang = pageLanguage;
   const texts = () => TEXTS[lang()] || TEXTS.en;
 
   const style = document.createElement('style');
@@ -72,68 +68,12 @@
 
   // playerId -> { name, type } from the page's own player API responses
   const players = new Map();
-  // { values: { keeper: [[marketValue, pointsPerGame, name], ...], ... },
-  //   lines: { keeper: { slope, y_intercept }, ... } } once loaded
-  let data = null;
-  let loading = false;
-  let failed = false;
 
   onApiResponse(PLAYER_API, (player) => {
     if (!player || !player.playerId || !player.type) return;
     players.set(String(player.playerId), { name: String(player.name).trim(), type: player.type });
     refresh();
   });
-
-  function gmRequest(details) {
-    if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest(details);
-    if (typeof GM !== 'undefined' && GM.xmlHttpRequest) return GM.xmlHttpRequest(details);
-    throw new Error('GM_xmlhttpRequest is not available');
-  }
-
-  // The page embeds both variables as single-line JSON literals
-  function extractVar(html, name) {
-    const m = html.match(new RegExp(`var\\s+${name}\\s*=\\s*(\\{[^\\n]*\\});`));
-    return m ? JSON.parse(m[1]) : null;
-  }
-
-  function loadData() {
-    if (data || loading || failed) return;
-    loading = true;
-    const done = (result) => {
-      loading = false;
-      if (result) data = result;
-      else failed = true;
-      refresh();
-    };
-    try {
-      gmRequest({
-        method: 'GET',
-        url: SOURCE_URL,
-        anonymous: true,
-        timeout: 15000,
-        onload: (res) => {
-          try {
-            const values = res.status === 200 && extractVar(res.responseText, 'player_values');
-            const lines = values && extractVar(res.responseText, 'regression_lines');
-            if (!values || !lines) throw new Error(`Unexpected response from ${SOURCE_URL}`);
-            // Some names carry trailing spaces
-            for (const list of Object.values(values)) {
-              for (const p of list) p[2] = String(p[2]).trim();
-            }
-            done({ values, lines });
-          } catch (e) {
-            console.error(LOG, e);
-            done(null);
-          }
-        },
-        onerror: () => done(null),
-        ontimeout: () => done(null),
-      });
-    } catch (e) {
-      console.error(LOG, e);
-      done(null);
-    }
-  }
 
   // ---------- Chart ----------
 
@@ -171,8 +111,7 @@
     const w = width - m.left - m.right;
     const h = height - m.top - m.bottom;
 
-    // The trend line uses market values in millions
-    const trendAt = (x) => line.y_intercept + line.slope * (x / 1e6);
+    const trendAt = (x) => playerValues.expected(line, x);
     // Points per game can be negative, so the y axis may start below 0
     const xTicks = niceTicks(0, Math.max(...list.map((p) => p[0])) * 1.03);
     const xMax = xTicks[xTicks.length - 1];
@@ -244,7 +183,7 @@
   // ---------- Box on the player page ----------
 
   function render() {
-    const page = location.pathname.match(PLAYER_PAGE);
+    const page = sitePath(location.pathname).match(PLAYER_PAGE);
     const existing = document.querySelector('.' + BOX);
     const column = page && document.querySelector(LEFT_COLUMN);
     const cards = column ? [...column.children].filter((el) => el.matches(INFO_BOX) && !el.classList.contains(BOX)) : [];
@@ -253,11 +192,11 @@
       return;
     }
 
-    loadData();
+    const data = playerValues.get();
     const player = players.get(page[1]);
     const t = texts();
-    const state = failed ? 'error' : !data ? 'loading' : player ? 'chart' : 'none';
-    const signature = [page[1], state, lang()].join('|');
+    const state = data.state !== 'ready' ? data.state : player ? 'chart' : 'none';
+    const signature = [page[1], state, data.time, lang()].join('|');
     if (existing && existing.dataset.signature === signature && column.firstElementChild === existing) return;
     if (state === 'none') {
       // Position unknown: nothing to show
@@ -282,7 +221,7 @@
     title.textContent = player ? `${t.title}: ${t.positions[player.type] || player.type}` : t.title;
     const link = document.createElement('a');
     link.className = 'cu-pv-link';
-    link.href = SOURCE_URL;
+    link.href = playerValues.SOURCE_URL;
     link.target = '_blank';
     link.rel = 'noopener';
     link.textContent = 'com-analytics.de';
@@ -326,4 +265,5 @@
 
   onDomReady(() => document.head.appendChild(style));
   const refresh = onPageChange(render);
+  playerValues.onUpdate(refresh);
 })();

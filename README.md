@@ -28,7 +28,22 @@ The site renders the full match list only inside that dialog. The script opens i
 
 Adds the chart "market value vs. points per game" from [com-analytics.de](https://www.com-analytics.de/player_value) for the player's position at the top of the player page's left column, above the status card. The current player is highlighted; hovering a point shows name, market value and points per game. Players above the trend line offer good value for money.
 
-The data comes from com-analytics.de, loaded once per visit without cookies. com-analytics.de leaves out injured players and players who played less than 50 % of the possible matches; for them the chart shows a note instead of a highlight.
+com-analytics.de leaves out injured players and players who played less than 50 % of the possible matches; for them the chart shows a note instead of a highlight.
+
+### Price-performance on the transfer market
+
+Shows for every player on the transfer market, both for sale and your own, how far they are above or below the com-analytics.de trend line of their position, in points per game:
+
+- `▲ +1.2` above the line: scores more than expected for the market value
+- `≈ +0.1` on the line: at most 0.25 points per game away from it
+- `▼ −0.8` below the line: scores less than expected for the market value
+- `–` not rated by com-analytics.de
+
+Hovering the rating shows the actual and the expected points per game.
+
+### Data from com-analytics.de
+
+Chart and market ratings share one copy of the data. It is loaded without cookies and cached in the browser for one hour, across all tabs. After a failed request the script waits ten minutes before it tries again, and keeps using the older data meanwhile.
 
 ## Installation
 
@@ -39,7 +54,7 @@ The data comes from com-analytics.de, loaded once per visit without cookies. com
    [Install comunio.user.js](https://raw.githubusercontent.com/unividuell/comunio-user-script/main/dist/comunio.user.js)
 3. Reload comunio.de.
 
-The manager fetches updates from this repository automatically. On installation it asks to allow requests to `www.com-analytics.de`, which the price-performance chart needs.
+The manager fetches updates from this repository automatically. On installation it asks to allow requests to `www.com-analytics.de`, which the price-performance features need.
 
 ## Development
 
@@ -51,11 +66,13 @@ src/
   lib/
     page.js               page window, DOM-ready and page-change helpers
     api.js                reads along the page's own API responses
+    player-values.js      com-analytics.de data with a one-hour cache
   features/
     home-redirect.js      start page to news when logged in
     transfer-time.js      transfer times in the news
     all-matches.js        all matches on the player page
     player-value-chart.js price-performance chart on the player page
+    market-value-rating.js price-performance on the transfer market
 build.js                  bundles src/ into dist/comunio.user.js
 dist/comunio.user.js      generated, installable script (committed, served via raw URL)
 ```

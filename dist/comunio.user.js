@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Comunio: bring back old features
 // @namespace    https://github.com/unividuell/comunio-user-script
-// @version      1.3.0
-// @description  Brings back features of the old Comunio website: straight to the news, transfer times in the news, all matches and a price-performance chart on the player page.
+// @version      1.4.0
+// @description  Brings back features of the old Comunio website: straight to the news, transfer times in the news, all matches and a price-performance chart on the player page, price-performance on the transfer market.
 // @license      MIT
 // @homepageURL  https://github.com/unividuell/comunio-user-script
 // @supportURL   https://github.com/unividuell/comunio-user-script/issues
@@ -30,6 +30,12 @@
 // sandbox whose `window` is a wrapper; patches must go to the real one.
 const pageWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
+// Path without the language prefix: "/en/game/news" -> "/game/news"
+const sitePath = (path) => path.replace(/^\/[a-z]{2}(?=\/|$)/, '') || '/';
+
+// Language of the page, e.g. "de" or "en"
+const pageLanguage = () => (document.documentElement.lang || 'de').slice(0, 2);
+
 function onDomReady(fn) {
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', fn, { once: true });
@@ -50,11 +56,14 @@ function debounce(fn, delay) {
   };
 }
 
-// Calls fn whenever the page content changes (debounced), and once right away
+// Calls fn whenever the page content changes (debounced), and once right away.
+// Changed links count too: the site reuses list rows for other players.
 function onPageChange(fn, delay = 200) {
   const run = debounce(fn, delay);
   onDomReady(() => {
-    new MutationObserver(run).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(run).observe(document.body, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ['href'],
+    });
     run();
   });
   return run;
@@ -116,6 +125,136 @@ function dispatchApiResponse(url, data) {
     }
     return origOpen.apply(this, arguments);
   };
+})();
+
+// ---------- src/lib/player-values.js ----------
+
+// Price-performance data from com-analytics.de: market value and points per
+// game of the players of each position, plus the trend line of the position.
+//
+// The data is embedded in the page SOURCE_URL as the variables player_values
+// and regression_lines. It is loaded via GM_xmlhttpRequest without cookies and
+// cached in the browser, shared by all tabs, to keep the load on that site
+// low: at most one request per hour, and a pause after a failed one.
+// Players are identified by position and name, which com-analytics.de takes
+// over from Comunio unchanged. It leaves out injured players and those who
+// played less than 50 % of the possible matches.
+
+const playerValues = (function () {
+  const SOURCE_URL = 'https://www.com-analytics.de/player_value';
+  const CACHE_KEY = 'cu-player-values';
+  const MAX_AGE = 60 * 60 * 1000;
+  const RETRY_AFTER = 10 * 60 * 1000;
+  const LOG = '[comunio-user-script]';
+
+  // { time, failedAt, values: { keeper: [[marketValue, pointsPerGame, name], ...], ... },
+  //   lines: { keeper: { slope, y_intercept }, ... } }
+  let cache = {};
+  let loading = false;
+  const listeners = [];
+  const notify = () => listeners.forEach((listener) => listener());
+
+  const within = (time, duration) => {
+    const age = Date.now() - time;
+    return age >= 0 && age < duration;
+  };
+
+  function readCache() {
+    try {
+      const stored = JSON.parse(localStorage.getItem(CACHE_KEY));
+      if (stored && ((stored.values && stored.lines) || stored.failedAt)) cache = stored;
+    } catch (e) { /* no or broken cache: load again */ }
+  }
+
+  function writeCache(entry) {
+    cache = entry;
+    try {
+      localStorage.setItem(CACHE_KEY, JSON.stringify(entry));
+    } catch (e) { /* storage full or blocked: keep it in memory */ }
+  }
+
+  // The page embeds both variables as single-line JSON literals
+  function extractVar(html, name) {
+    const m = html.match(new RegExp(`var\\s+${name}\\s*=\\s*(\\{[^\\n]*\\});`));
+    return m ? JSON.parse(m[1]) : null;
+  }
+
+  function parse(html) {
+    const values = extractVar(html, 'player_values');
+    const lines = extractVar(html, 'regression_lines');
+    if (!values || !lines) throw new Error(`Unexpected response from ${SOURCE_URL}`);
+    // Some names carry trailing spaces
+    for (const list of Object.values(values)) {
+      for (const p of list) p[2] = String(p[2]).trim();
+    }
+    return { values, lines };
+  }
+
+  function gmRequest(details) {
+    if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest(details);
+    if (typeof GM !== 'undefined' && GM.xmlHttpRequest) return GM.xmlHttpRequest(details);
+    throw new Error('GM_xmlhttpRequest is not available');
+  }
+
+  function load() {
+    loading = true;
+    const finish = (entry) => {
+      loading = false;
+      writeCache(entry);
+      notify();
+    };
+    const fail = (error) => {
+      console.error(LOG, 'Could not load', SOURCE_URL, error);
+      // Keep outdated data, it is better than none
+      finish({ ...cache, failedAt: Date.now() });
+    };
+    try {
+      gmRequest({
+        method: 'GET',
+        url: SOURCE_URL,
+        anonymous: true,
+        timeout: 15000,
+        onload: (res) => {
+          let entry;
+          try {
+            if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+            entry = { time: Date.now(), ...parse(res.responseText) };
+          } catch (e) {
+            fail(e);
+            return;
+          }
+          finish(entry);
+        },
+        onerror: fail,
+        ontimeout: () => fail('timeout'),
+      });
+    } catch (e) {
+      fail(e);
+    }
+  }
+
+  // Returns { state: 'loading' | 'ready' | 'error', time, values, lines } and
+  // loads the data if needed. Listeners are told when that has finished.
+  function get() {
+    const settled = () => within(cache.time, MAX_AGE) || within(cache.failedAt, RETRY_AFTER);
+    if (!settled() && !loading) {
+      // Another tab may have loaded it meanwhile
+      readCache();
+      if (!settled() && !document.hidden) load();
+    }
+    const state = cache.values && cache.lines ? 'ready' : within(cache.failedAt, RETRY_AFTER) ? 'error' : 'loading';
+    return { state, time: cache.time, values: cache.values, lines: cache.lines };
+  }
+
+  // Hidden tabs do not load anything: catch up when they are shown
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) notify();
+  });
+
+  // Points per game the trend line expects for a market value (line: per million)
+  const expected = (line, marketValue) => line.y_intercept + line.slope * (marketValue / 1e6);
+
+  return { SOURCE_URL, get, expected, onUpdate: (listener) => listeners.push(listener) };
 })();
 
 // ---------- src/features/home-redirect.js ----------
@@ -216,8 +355,8 @@ function dispatchApiResponse(url, data) {
     for (const p of document.querySelectorAll(BID_INFO)) {
       if (p.dataset[MARK]) continue;
       const links = [...p.querySelectorAll('a[href]')];
-      const playerLink = links.find((a) => a.getAttribute('href').startsWith('/bundesliga/'));
-      const sellerLink = links.find((a) => a.getAttribute('href').startsWith('/game/info/user/'));
+      const playerLink = links.find((a) => sitePath(a.getAttribute('href')).startsWith('/bundesliga/'));
+      const sellerLink = links.find((a) => sitePath(a.getAttribute('href')).startsWith('/game/info/user/'));
       if (!playerLink || !sellerLink) continue;
 
       // Only sales to the computer have a time; all other rows find no match
@@ -477,22 +616,18 @@ function dispatchApiResponse(url, data) {
 // the player's position at the top of the player page's left column (above
 // the status card) and highlights the current player.
 //
-// Data: the player_values and regression_lines variables embedded in
-// https://www.com-analytics.de/player_value, loaded once per page session via
-// GM_xmlhttpRequest without cookies. Players are matched by position and name,
-// which com-analytics.de takes over from Comunio unchanged.
+// Data: see src/lib/player-values.js. The player's position and name come from
+// the page's own player API response.
 
 (function () {
   'use strict';
 
-  const SOURCE_URL = 'https://www.com-analytics.de/player_value';
   const PLAYER_API = /api\.comunio\.de\/.*\/players\/\d+(?:[?#]|$)/;
   const PLAYER_PAGE = /^\/bundesliga\/[^/]+\/[^/]+-(\d+)\/?$/;
   const INFO_BOX = '[class*="player-info_infoContainer"]';
   const LEFT_COLUMN = '[class*="player-info_contentLeft"]';
   const BOX = 'cu-pv-box';
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const LOG = '[comunio-user-script]';
 
   // UI texts follow the page language
   const TEXTS = {
@@ -516,7 +651,7 @@ function dispatchApiResponse(url, data) {
     },
   };
 
-  const lang = () => (document.documentElement.lang || 'de').slice(0, 2);
+  const lang = pageLanguage;
   const texts = () => TEXTS[lang()] || TEXTS.en;
 
   const style = document.createElement('style');
@@ -546,68 +681,12 @@ function dispatchApiResponse(url, data) {
 
   // playerId -> { name, type } from the page's own player API responses
   const players = new Map();
-  // { values: { keeper: [[marketValue, pointsPerGame, name], ...], ... },
-  //   lines: { keeper: { slope, y_intercept }, ... } } once loaded
-  let data = null;
-  let loading = false;
-  let failed = false;
 
   onApiResponse(PLAYER_API, (player) => {
     if (!player || !player.playerId || !player.type) return;
     players.set(String(player.playerId), { name: String(player.name).trim(), type: player.type });
     refresh();
   });
-
-  function gmRequest(details) {
-    if (typeof GM_xmlhttpRequest === 'function') return GM_xmlhttpRequest(details);
-    if (typeof GM !== 'undefined' && GM.xmlHttpRequest) return GM.xmlHttpRequest(details);
-    throw new Error('GM_xmlhttpRequest is not available');
-  }
-
-  // The page embeds both variables as single-line JSON literals
-  function extractVar(html, name) {
-    const m = html.match(new RegExp(`var\\s+${name}\\s*=\\s*(\\{[^\\n]*\\});`));
-    return m ? JSON.parse(m[1]) : null;
-  }
-
-  function loadData() {
-    if (data || loading || failed) return;
-    loading = true;
-    const done = (result) => {
-      loading = false;
-      if (result) data = result;
-      else failed = true;
-      refresh();
-    };
-    try {
-      gmRequest({
-        method: 'GET',
-        url: SOURCE_URL,
-        anonymous: true,
-        timeout: 15000,
-        onload: (res) => {
-          try {
-            const values = res.status === 200 && extractVar(res.responseText, 'player_values');
-            const lines = values && extractVar(res.responseText, 'regression_lines');
-            if (!values || !lines) throw new Error(`Unexpected response from ${SOURCE_URL}`);
-            // Some names carry trailing spaces
-            for (const list of Object.values(values)) {
-              for (const p of list) p[2] = String(p[2]).trim();
-            }
-            done({ values, lines });
-          } catch (e) {
-            console.error(LOG, e);
-            done(null);
-          }
-        },
-        onerror: () => done(null),
-        ontimeout: () => done(null),
-      });
-    } catch (e) {
-      console.error(LOG, e);
-      done(null);
-    }
-  }
 
   // ---------- Chart ----------
 
@@ -645,8 +724,7 @@ function dispatchApiResponse(url, data) {
     const w = width - m.left - m.right;
     const h = height - m.top - m.bottom;
 
-    // The trend line uses market values in millions
-    const trendAt = (x) => line.y_intercept + line.slope * (x / 1e6);
+    const trendAt = (x) => playerValues.expected(line, x);
     // Points per game can be negative, so the y axis may start below 0
     const xTicks = niceTicks(0, Math.max(...list.map((p) => p[0])) * 1.03);
     const xMax = xTicks[xTicks.length - 1];
@@ -718,7 +796,7 @@ function dispatchApiResponse(url, data) {
   // ---------- Box on the player page ----------
 
   function render() {
-    const page = location.pathname.match(PLAYER_PAGE);
+    const page = sitePath(location.pathname).match(PLAYER_PAGE);
     const existing = document.querySelector('.' + BOX);
     const column = page && document.querySelector(LEFT_COLUMN);
     const cards = column ? [...column.children].filter((el) => el.matches(INFO_BOX) && !el.classList.contains(BOX)) : [];
@@ -727,11 +805,11 @@ function dispatchApiResponse(url, data) {
       return;
     }
 
-    loadData();
+    const data = playerValues.get();
     const player = players.get(page[1]);
     const t = texts();
-    const state = failed ? 'error' : !data ? 'loading' : player ? 'chart' : 'none';
-    const signature = [page[1], state, lang()].join('|');
+    const state = data.state !== 'ready' ? data.state : player ? 'chart' : 'none';
+    const signature = [page[1], state, data.time, lang()].join('|');
     if (existing && existing.dataset.signature === signature && column.firstElementChild === existing) return;
     if (state === 'none') {
       // Position unknown: nothing to show
@@ -756,7 +834,7 @@ function dispatchApiResponse(url, data) {
     title.textContent = player ? `${t.title}: ${t.positions[player.type] || player.type}` : t.title;
     const link = document.createElement('a');
     link.className = 'cu-pv-link';
-    link.href = SOURCE_URL;
+    link.href = playerValues.SOURCE_URL;
     link.target = '_blank';
     link.rel = 'noopener';
     link.textContent = 'com-analytics.de';
@@ -800,5 +878,130 @@ function dispatchApiResponse(url, data) {
 
   onDomReady(() => document.head.appendChild(style));
   const refresh = onPageChange(render);
+  playerValues.onUpdate(refresh);
+})();
+
+// ---------- src/features/market-value-rating.js ----------
+
+// Feature: price-performance on the transfer market
+// Shows for every player on the transfer market how far they are above or
+// below the com-analytics.de trend line, in points per game: "▲ +1.2" above,
+// "≈ +0.1" on, "▼ −0.8" below the line. A dash marks players com-analytics.de
+// does not rate. The rating sits below the points, on phones next to the owner
+// or the name.
+
+(function () {
+  'use strict';
+
+  const MARKET_PAGE = /^\/game\/market\/?$/;
+  const CARD = '[class*="player_card_playerCard__"]';
+  const NAME = 'a[class*="player_card_name"]';
+  const POSITION = '[class*="player_position_playerPosition__"]';
+  const POINTS = '[class*="player_card_totalPoints"]';
+  // Phone layout: the points sit directly above the prices, without space below
+  const COMPACT_POINTS = '[class*="player_card_statusAndPointsContainer"]';
+  const OWNER_ROW = '[class*="player_card_thirdParagraphLeft"]';
+  const NAME_ROW = '[class*="player_card_secondParagraphLeft"]';
+  const BADGE = 'cu-mv-badge';
+  // Up to this distance a player counts as being on the line; that is about a
+  // quarter of all rated players
+  const ON_LINE = 0.25;
+
+  // UI texts follow the page language
+  const TEXTS = {
+    de: {
+      above: 'über der Trendlinie', on: 'auf der Trendlinie', below: 'unter der Trendlinie',
+      perGame: 'Punkte pro Spiel', expected: 'erwartet beim Marktwert',
+      missing: 'Keine Bewertung: verletzt oder weniger als 50 % der möglichen Spiele absolviert.',
+    },
+    en: {
+      above: 'above the trend line', on: 'on the trend line', below: 'below the trend line',
+      perGame: 'points per game', expected: 'expected for the market value',
+      missing: 'No rating: injured or played less than 50 % of the possible matches.',
+    },
+  };
+
+  const style = document.createElement('style');
+  style.textContent = `
+    ${POINTS} > .${BADGE} { position: absolute; top: calc(100% + 3px); left: 50%; transform: translateX(-50%); }
+    ${OWNER_ROW} > .${BADGE}, ${NAME_ROW} > .${BADGE} { flex-shrink: 0; align-self: center; margin-left: 8px; }
+    .${BADGE} {
+      font-size: 11px; line-height: 14px; font-weight: 700; white-space: nowrap;
+      font-variant-numeric: tabular-nums; color: var(--color-font-secondary-in-dark, #CBCBCB);
+    }
+    [data-theme="light"] .${BADGE} { color: var(--color-font-secondary-in-light, #494A4B); }
+    .${BADGE}[data-rating="above"] { color: var(--color-primary-lime, #A5F17C); }
+    .${BADGE}[data-rating="below"] { color: #F2994A; }
+    [data-theme="light"] .${BADGE}[data-rating="below"] { color: #B85C00; }
+    .${BADGE}[data-rating="missing"] { opacity: 0.6; }
+  `;
+
+  function rate(data, type, name) {
+    const line = data.lines[type];
+    const entry = line && (data.values[type] || []).find((p) => p[2] === name);
+    if (!entry) return { rating: 'missing' };
+    const expected = playerValues.expected(line, entry[0]);
+    const diff = entry[1] - expected;
+    const rating = Math.abs(diff) <= ON_LINE ? 'on' : diff > 0 ? 'above' : 'below';
+    return { rating, diff, points: entry[1], expected, marketValue: entry[0] };
+  }
+
+  function describe(result) {
+    const lang = pageLanguage();
+    const t = TEXTS[lang] || TEXTS.en;
+    if (result.rating === 'missing') return { label: '\u2013', title: `${t.missing} (com-analytics.de)` };
+    const signed = new Intl.NumberFormat(lang, {
+      minimumFractionDigits: 1, maximumFractionDigits: 1, signDisplay: 'exceptZero',
+    }).format(result.diff).replace('-', '\u2212');
+    const two = new Intl.NumberFormat(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const symbol = { above: '\u25B2', on: '\u2248', below: '\u25BC' }[result.rating];
+    return {
+      label: `${symbol} ${signed}`,
+      title: `${t[result.rating]}\n${two.format(result.points)} ${t.perGame}\n`
+        + `${two.format(result.expected)} ${t.expected} ${new Intl.NumberFormat(lang).format(result.marketValue)}\n`
+        + 'com-analytics.de',
+    };
+  }
+
+  function render() {
+    if (!MARKET_PAGE.test(sitePath(location.pathname))) return;
+    const cards = document.querySelectorAll(CARD);
+    if (!cards.length) return;
+    const data = playerValues.get();
+    if (data.state !== 'ready') return;
+
+    for (const card of cards) {
+      const points = card.querySelector(POINTS);
+      const name = card.querySelector(NAME);
+      const position = card.querySelector(POSITION);
+      const type = position && (String(position.className).match(/(keeper|defender|midfielder|striker)Color/) || [])[1];
+      if (!points || !name || !type) continue;
+
+      // The own players on the market have no owner row
+      const compact = points.closest(COMPACT_POINTS);
+      const host = (compact && (card.querySelector(OWNER_ROW) || card.querySelector(NAME_ROW))) || points;
+
+      // Rows are reused while scrolling and filtering: check who is shown
+      const signature = [type, name.textContent.trim(), data.time, pageLanguage()].join('|');
+      let badge = card.querySelector('.' + BADGE);
+      if (badge && badge.parentElement === host && badge.dataset.signature === signature) continue;
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = BADGE;
+      }
+      if (badge.parentElement !== host) host.append(badge);
+      // The site sets its font per element, not on the page
+      badge.style.fontFamily = getComputedStyle(name).fontFamily;
+      const result = rate(data, type, name.textContent.trim());
+      const { label, title } = describe(result);
+      badge.dataset.signature = signature;
+      badge.dataset.rating = result.rating;
+      badge.textContent = label;
+      badge.title = title;
+    }
+  }
+
+  onDomReady(() => document.head.appendChild(style));
+  playerValues.onUpdate(onPageChange(render, 50));
 })();
 })();
